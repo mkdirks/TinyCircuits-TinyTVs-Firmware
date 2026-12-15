@@ -52,8 +52,10 @@ const char keyNames[][15] = {
 String getKeyValue(String key) {
   if (key == String("tvType")) return String(TYPE_STRING);
   if (key == String("fwVersion")) {
-    char version[12];
-    sprintf(version, "\"%u.%u.%u\"", MAJOR, MINOR, PATCH);
+    // Stream fork: "-stream1" tells the companion app this firmware accepts {"AUDIO":N}.
+    // Was char[12]; "\"1.3.1-stream1\"" needs 16 bytes, so the buffer grew and sprintf became snprintf.
+    char version[24];
+    snprintf(version, sizeof(version), "\"%u.%u.%u-stream1\"", MAJOR, MINOR, PATCH);
     return String(version) ;
   }
   if (key == String("channel")) return String(channelNumber);

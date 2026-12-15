@@ -31,6 +31,38 @@ uint32_t commandStartTimeoutMS = 20;
 #define SerialInterface SerialUSB
 #endif
 
+// ---- Stream fork: {"AUDIO":N} then N bytes of 8-bit unsigned mono PCM at 22,050 Hz ----
+// Defined later in audio.ino; declared here because this header is compiled first.
+void setAudioSampleRate(int sr);
+void clearAudioBuffer();
+int addToAudioBuffer(uint8_t *tempBuffer, int len);
+extern uint32_t currentSampleRate;
+
+const uint32_t STREAM_AUDIO_RATE = 22050;
+uint32_t audioBytesRemaining = 0;     // audio bytes still to read for the current AUDIO packet
+bool streamAudioActive = false;       // true once the first AUDIO packet switched the sample rate
+uint32_t sampleRateBeforeStream = 0;  // restored when the stream times out
+uint8_t streamAudioStage[512];        // small staging buffer between USB and the audio ring buffer
+
+// Move up to audioBytesRemaining bytes from USB into the audio ring buffer, without waiting.
+// If the ring buffer is full the extra samples are dropped (the companion keeps it about a third full).
+void readStreamAudio() {
+  while (audioBytesRemaining && SerialInterface.available() > 0) {
+    uint32_t want = audioBytesRemaining < sizeof(streamAudioStage) ? audioBytesRemaining : sizeof(streamAudioStage);
+#ifdef ARDUINO_ARCH_RP2040
+    int got = cdc.read(streamAudioStage, want);
+#else
+    int got = 0;
+    while (SerialUSB.available() && (uint32_t)got < want) {
+      streamAudioStage[got++] = SerialUSB.read();
+    }
+#endif
+    if (got <= 0) break;
+    addToAudioBuffer(streamAudioStage, got);
+    audioBytesRemaining -= got;
+  }
+}
+
 //
 //{"asdf":"jkl"}
 //{"SET":"channel=2"}
@@ -56,6 +88,19 @@ bool handleCDCcommand(String input) {
     }
     while (val.indexOf("\"") >= 0) {
       val.remove(val.indexOf("\""), 1);
+    }
+    if (key == String("AUDIO")) {
+      // Stream fork. No "key:/val:" echo here: about 10 packets a second would only add USB traffic.
+      long n = val.toInt();
+      audioBytesRemaining = n > 0 ? (uint32_t)n : 0;
+      if (!streamAudioActive) {
+        // First audio of this stream: switch the PWM interrupt to 22,050 Hz and start from silence.
+        sampleRateBeforeStream = currentSampleRate;
+        setAudioSampleRate(STREAM_AUDIO_RATE);
+        clearAudioBuffer();
+        streamAudioActive = true;
+      }
+      return false;
     }
     SerialInterface.println("key: "+key);
     SerialInterface.println("val: "+val);
@@ -158,6 +203,14 @@ bool incomingCDCHandler(uint8_t *jpegBuffer, uint16_t jpegBufferSize, bool *live
   if (SerialInterface.available() > 0) {
     liveTimeoutStart = millis();
 
+    // Stream fork: finish reading an AUDIO packet before looking for the next command.
+    if (audioBytesRemaining) {
+      readStreamAudio();
+      if (audioBytesRemaining || SerialInterface.available() <= 0) {
+        return false;
+      }
+    }
+
     if (!frameDeliminatorAcquired) {
       // Search for deliminator to get back to filling buffers or respond to commands
       //Serial.println("No delimiter, searching for command...");
@@ -219,6 +272,13 @@ bool incomingCDCHandler(uint8_t *jpegBuffer, uint16_t jpegBufferSize, bool *live
   } else if (*live && millis() - liveTimeoutStart >= liveTimeoutLimitms) {
     // A timeout is a time to reset states of both jpeg buffers, reset everything
     SerialInterface.println("Streaming timeout- outer loop");
+    if (streamAudioActive) {
+      // Stream fork: drop leftover stream audio and put the sample rate back for SD playback.
+      audioBytesRemaining = 0;
+      clearAudioBuffer();
+      setAudioSampleRate(sampleRateBeforeStream);
+      streamAudioActive = false;
+    }
     frameSize = 0;
     frameDeliminatorAcquired = false;
     *live = false;

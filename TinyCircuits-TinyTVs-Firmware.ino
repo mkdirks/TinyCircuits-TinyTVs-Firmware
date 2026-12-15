@@ -474,30 +474,30 @@ void loop() {
   if (inputFlags.volUp) {
     dbgPrint("inputFlags.volUp");
     inputFlags.volUp = false;
-    if (!TVscreenOffMode && !live) {
+    if (!TVscreenOffMode) {  // stream fork: was "&& !live", so the knob works while streaming
       settingsNeedSaved = millis();
       dbgPrint("vol up");
       volumeUp();
-      drawVolumeFor(1000);
+      if (!live) drawVolumeFor(1000);
     }
   }
   if (inputFlags.volDown) {
     dbgPrint("inputFlags.volDown");
     inputFlags.volDown = false;
-    if (!TVscreenOffMode && !live) {
+    if (!TVscreenOffMode) {  // stream fork: was "&& !live"
       settingsNeedSaved = millis();
       dbgPrint("vol down");
       volumeDown();
-      drawVolumeFor(1000);
+      if (!live) drawVolumeFor(1000);
     }
   }
   if (inputFlags.volumeSet) {
     dbgPrint("inputFlags.volumeSet");
     inputFlags.volumeSet = false;
-    if (!TVscreenOffMode && !live) {
+    if (!TVscreenOffMode) {  // stream fork: was "&& !live", so {"SET":"volume=N"} works while streaming
       setVolume(volumeSetting);
       settingsNeedSaved = millis();
-      drawVolumeFor(1000);
+      if (!live) drawVolumeFor(1000);
     }
   }
   
