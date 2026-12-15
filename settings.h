@@ -53,11 +53,22 @@ String getKeyValue(String key) {
   if (key == String("tvType")) return String(TYPE_STRING);
   if (key == String("fwVersion")) {
     // Stream fork: "-streamN" tells the companion app this firmware accepts {"AUDIO":N}.
-    // Was char[12]; "\"1.3.1-stream2\"" needs 16 bytes, so the buffer grew and sprintf became snprintf.
+    // Was char[12]; "\"1.3.1-stream3\"" needs 16 bytes, so the buffer grew and sprintf became snprintf.
     char version[24];
-    snprintf(version, sizeof(version), "\"%u.%u.%u-stream2\"", MAJOR, MINOR, PATCH);
+    snprintf(version, sizeof(version), "\"%u.%u.%u-stream3\"", MAJOR, MINOR, PATCH);
     return String(version) ;
   }
+#ifdef ARDUINO_ARCH_RP2040
+  // Stream fork: true if the hang watchdog caused the last reboot.
+  if (key == String("wdReboot")) return String(wdCausedReboot ? "true" : "false");
+  // Where each core was when the watchdog fired: "c0=<crumb>,c1=<crumb>,st=<hex state>".
+  if (key == String("wdInfo")) {
+    char info[64];
+    snprintf(info, sizeof(info), "\"c0=%lu,c1=%lu,st=%08lx\"", (unsigned long)wdCrumb0,
+             (unsigned long)wdCrumb1, (unsigned long)wdState);
+    return String(info);
+  }
+#endif
   if (key == String("channel")) return String(channelNumber);
   if (key == String("volume")) return String(volumeSetting);
   if (key == String("alphabetize")) return String(alphabetizedPlaylist ? "true" : "false");

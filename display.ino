@@ -53,6 +53,7 @@ int IMG_H = VIDEO_H;
 
 
 int JPEGDraw(JPEGDRAW* block) {
+  CRUMB1(110);
   //  if (block->y == 0) {
   //    cdc.print(block->iWidth);
   //    cdc.println(block->iHeight);
@@ -105,6 +106,7 @@ if (DOUBLE_BUFFER == true && block->iWidth < VIDEO_W) {
 }
 
   if (DOUBLE_BUFFER == false || block->iWidth >= VIDEO_W) {
+    CRUMB1(111);
     while (!display.getReadyStatusDMA()) {}
     display.endTransfer();
     display.setX(block->x + IMG_XOFF + VIDEO_X, block->iWidth - 1 + IMG_XOFF + VIDEO_X);
@@ -124,12 +126,14 @@ if (DOUBLE_BUFFER == true && block->iWidth < VIDEO_W) {
     //if (block->y + block->iHeight >= (VIDEO_H - 2) && block->x + block->iWidth >= (VIDEO_W - 2)) { //assume last block
     if (block->y + block->iHeight >= (IMG_H - 2) && block->x + block->iWidth >= (IMG_W - 2)) { //assume last block
       //cdc.println("dma");
+      CRUMB1(112);
       while (!display.getReadyStatusDMA()) {}
       setScreenAddressWindow(VIDEO_X, VIDEO_Y, VIDEO_W, VIDEO_H);
       display.writeBufferDMA((uint8_t*)frameBuf, VIDEO_W * VIDEO_H * 2);
       //cdc.println("DMA started");
     }
   }
+  CRUMB1(119);
   return 1;
 }
 

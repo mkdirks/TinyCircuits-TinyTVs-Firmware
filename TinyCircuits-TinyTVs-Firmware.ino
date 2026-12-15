@@ -63,10 +63,40 @@ Adafruit_USBD_CDC cdc;
 #include "USB_MSC.h"                // Adafruit TinyUSB callbacks, and kinda hacky tinyUSB start_stop_cb implementation, thanks hathach!
 #define has_USB_MSC 1
 #endif
+// ---- Stream fork: hang watchdog (fwVersion -stream3) ----
+// If the TV stops running for WATCHDOG_MS, the RP2040's hardware watchdog reboots it, so a
+// frozen TV recovers by itself (the companion app reconnects) instead of needing the power
+// button. Core 0 feeds the watchdog at the top of loop(). While streaming it only feeds it if
+// core 1 (the JPEG decoder) is also still running, judged by a counter loop1() increments.
+#ifdef ARDUINO_ARCH_RP2040
+#include "hardware/watchdog.h"
+const uint32_t WATCHDOG_MS = 8000;      // hardware maximum is about 8.3 s
+const uint32_t CORE1_STALL_MS = 3000;   // core 1 silent this long while live counts as a hang
+volatile uint32_t core1Heartbeat = 0;
+uint32_t wdLastBeat = 0;
+uint32_t wdLastBeatMs = 0;
+bool wdCausedReboot = false;            // reported by {"GET":"wdReboot"}
+
+// Breadcrumbs: each core writes a number for "where am I" into a watchdog scratch register.
+// Those registers survive a watchdog reboot (only power-off clears them), so after a freeze
+// {"GET":"wdInfo"} tells which line each core was stuck on. Writing a register costs a few
+// CPU cycles. Numbers: core 0 = 1..99, core 1 = 100..199 (see docs/phase6-findings.md).
+#define CRUMB0(n) (watchdog_hw->scratch[0] = (n))
+#define CRUMB1(n) (watchdog_hw->scratch[1] = (n))
+const uint32_t WD_MAGIC = 0x57440000;   // "WD" in scratch[3]: the crumbs below are ours
+uint32_t wdCrumb0 = 0, wdCrumb1 = 0, wdState = 0;  // copied at boot, before new crumbs land
+// feedWatchdog() is defined just above setup(): a function defined up here would make the
+// Arduino IDE put its generated prototypes before the library includes below (compile errors).
+#else
+#define CRUMB0(n)
+#define CRUMB1(n)
+#endif
+
 #include "USB_CDC.h"
 
 #include "videoBuffer.h"
 #include "settings.h"
+
 
 
 
@@ -126,6 +156,20 @@ extern "C" {
 // }
 
 // #endif
+
+#ifdef ARDUINO_ARCH_RP2040
+// Stream fork: feed the hang watchdog (see the watchdog block near the top).
+void feedWatchdog(bool streaming) {
+  uint32_t beat = core1Heartbeat;
+  if (beat != wdLastBeat) {
+    wdLastBeat = beat;
+    wdLastBeatMs = millis();
+  }
+  if (!streaming || millis() - wdLastBeatMs < CORE1_STALL_MS) {
+    watchdog_update();
+  }
+}
+#endif
 
 void setup() {
 
@@ -193,12 +237,28 @@ void setup() {
   dbgPrint("Starting playback!");
 
   initVideoPlayback(true);
+#ifdef ARDUINO_ARCH_RP2040
+  // Stream fork: armed only now, after the slow start-up work above.
+  wdCausedReboot = watchdog_caused_reboot();
+  if (wdCausedReboot && (watchdog_hw->scratch[3] & 0xFFFF0000) == WD_MAGIC) {
+    wdCrumb0 = watchdog_hw->scratch[0];
+    wdCrumb1 = watchdog_hw->scratch[1];
+    wdState = watchdog_hw->scratch[2];
+  }
+  watchdog_hw->scratch[0] = watchdog_hw->scratch[1] = watchdog_hw->scratch[2] = 0;
+  watchdog_hw->scratch[3] = WD_MAGIC;
+  wdLastBeatMs = millis();
+  watchdog_enable(WATCHDOG_MS, true);
+#endif
 }
 
 void initVideoPlayback(bool loadSettingsFile) {
   if (!initializeFS()) {
     displayFileSystemError();
     while (1) {
+#ifdef ARDUINO_ARCH_RP2040
+      watchdog_update();  // Stream fork: waiting here for a fixed SD card is not a hang
+#endif
       uint16_t totalJPEGBytesUnused;
       incomingCDCHandler(getFreeJPEGBuffer(), /*VIDEOBUF_SIZE*/0, &live, &totalJPEGBytesUnused);
 #ifndef TinyTVKit
@@ -252,6 +312,15 @@ void initVideoPlayback(bool loadSettingsFile) {
 }
 
 void loop() {
+#ifdef ARDUINO_ARCH_RP2040
+  feedWatchdog(live);  // Stream fork
+  // Stream fork: state snapshot for wdInfo. bit 0 live, bit 1 inside a frame, bit 2 stream
+  // audio on, bits 4-15 audio bytes still to read, bits 16-31 samples in the audio buffer.
+  watchdog_hw->scratch[2] = (live ? 1u : 0u) | (frameDeliminatorAcquired ? 2u : 0u) |
+                            (streamAudioActive ? 4u : 0u) | ((audioBytesRemaining & 0xFFFu) << 4) |
+                            ((uint32_t)(getAudioSampleCount() & 0xFFFF) << 16);
+#endif
+  CRUMB0(1);
 #ifdef has_USB_MSC
   if (USBJustConnected() && !live) {
     releaseSdCardForUSBMSC();
@@ -338,13 +407,17 @@ void loop() {
 #endif
 
 
+  CRUMB0(2);
   if (getFreeJPEGBuffer()) {
     uint16_t totalJPEGBytes = 0;
+    CRUMB0(3);
     if (incomingCDCHandler(getFreeJPEGBuffer(), VIDEOBUF_SIZE, &live, &totalJPEGBytes)) {
       // new frame
+      CRUMB0(4);
       JPEGBufferFilled(totalJPEGBytes);
     }
   }
+  CRUMB0(5);
   if (inputFlags.settingsChanged) {
     dbgPrint("inputFlags.settingsChanged");
     inputFlags.settingsChanged = false;
@@ -353,10 +426,13 @@ void loop() {
 
 
   // IR remote using NEC codes for next/previous channel, volume up and down, and mute
+  CRUMB0(6);
   IRInput(&inputFlags);
 
   // Hardware encoder/button input
+  CRUMB0(7);
   updateButtonStates(&inputFlags);
+  CRUMB0(8);
 
   // Handle any input flags
 
@@ -527,6 +603,7 @@ void loop() {
 #ifdef TinyTVKit
     loop1();
 #endif
+    CRUMB0(9);
     return;
   }
   
@@ -808,6 +885,10 @@ void setup1() {
 }
 
 void loop1() {
+#ifdef ARDUINO_ARCH_RP2040
+  core1Heartbeat++;  // Stream fork: proof of life for the watchdog
+#endif
+  CRUMB1(100);
 
   #if defined(has_USB_MSC) && !defined(TinyTVKit)
 
@@ -935,6 +1016,7 @@ void loop1() {
     #ifndef TinyTVKit
     oldFramePtr = NULL;
     #endif
+    CRUMB1(101);
     if (!jpeg.openRAM(getFilledJPEGBuffer(), getJPEGBufferLength(), JPEGDraw)) {
       if (getJPEGBufferLength() == 240) {
         //probably a blank frame
@@ -947,9 +1029,12 @@ void loop1() {
     newJPEGFrameSize(jpeg.getWidth(), jpeg.getHeight());
     jpeg.setPixelType(RGB565_BIG_ENDIAN);
     jpeg.setMaxOutputSize(2048);
+    CRUMB1(102);
     jpeg.decode(0, 0, 0);
+    CRUMB1(103);
   
     JPEGBufferDecoded();
+    CRUMB1(104);
   }
   uint64_t t1 = micros();
   dbgPrint("Decode loop in "+String((int)(t1-t0))+" us");

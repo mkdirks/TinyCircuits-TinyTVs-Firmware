@@ -47,6 +47,7 @@ uint8_t streamAudioStage[512];        // small staging buffer between USB and th
 // Move up to audioBytesRemaining bytes from USB into the audio ring buffer, without waiting.
 // If the ring buffer is full the extra samples are dropped (the companion keeps it about a third full).
 void readStreamAudio() {
+  CRUMB0(20);
   while (audioBytesRemaining && SerialInterface.available() > 0) {
     uint32_t want = audioBytesRemaining < sizeof(streamAudioStage) ? audioBytesRemaining : sizeof(streamAudioStage);
 #ifdef ARDUINO_ARCH_RP2040
@@ -58,9 +59,11 @@ void readStreamAudio() {
     }
 #endif
     if (got <= 0) break;
+    CRUMB0(21);
     addToAudioBuffer(streamAudioStage, got);
     audioBytesRemaining -= got;
   }
+  CRUMB0(22);
 }
 
 //
@@ -102,9 +105,12 @@ bool handleCDCcommand(String input) {
       }
       return false;
     }
+    CRUMB0(30);
     SerialInterface.println("key: "+key);
     SerialInterface.println("val: "+val);
+    CRUMB0(31);
     SerialInterface.flush();
+    CRUMB0(32);
     //    cdc.print("key = ");
     //    cdc.print(key);
     //    cdc.print(", val = ");
@@ -158,8 +164,11 @@ bool handleCDCcommand(String input) {
 
 
 void commandSearch(uint16_t jpegBufferSize) {
+  CRUMB0(40);
   while (SerialInterface.available()) {
+    CRUMB0(41);
     handleUSBMSC(false);
+    CRUMB0(42);
     char c = SerialInterface.read();
     if (!commandStartMS) {
       if (c == '{') {
@@ -172,6 +181,7 @@ void commandSearch(uint16_t jpegBufferSize) {
         //end of JSON string
         commandBuffer[commandBufPos] = 0;
         //Serial.println("Got command buffer: "+String(commandBuffer));
+        CRUMB0(43);
         if (handleCDCcommand(String(commandBuffer))) {
           // Format error- clear buffer
           while (SerialInterface.available()) {
@@ -199,7 +209,9 @@ void commandSearch(uint16_t jpegBufferSize) {
 bool incomingCDCHandler(uint8_t *jpegBuffer, uint16_t jpegBufferSize, bool *live, uint16_t *totalBytes) {
   //Serial.println("CDC handler!");
   // yield();
+  CRUMB0(50);
   tud_cdc_write_flush(); //SerialInterface.flush();
+  CRUMB0(51);
   if (SerialInterface.available() > 0) {
     liveTimeoutStart = millis();
 
@@ -238,7 +250,9 @@ bool incomingCDCHandler(uint8_t *jpegBuffer, uint16_t jpegBufferSize, bool *live
           // Just in case, check if this read will take us out of bounds, if so, restart (shouldn't happen except for future changes forgetting about this)
           if (jpegBufferReadCount + bytesToReadCount < frameSize) {
 #ifdef ARDUINO_ARCH_RP2040
+            CRUMB0(60);
             jpegBufferReadCount += cdc.read(jpegBuffer + jpegBufferReadCount, bytesToReadCount);
+            CRUMB0(61);
 #else
             while (SerialUSB.available() && bytesToReadCount) {
               jpegBuffer[jpegBufferReadCount] = SerialUSB.read();
