@@ -210,7 +210,7 @@ bool incomingCDCHandler(uint8_t *jpegBuffer, uint16_t jpegBufferSize, bool *live
   //Serial.println("CDC handler!");
   // yield();
   CRUMB0(50);
-  tud_cdc_write_flush(); //SerialInterface.flush();
+  SerialInterface.flush();  // Stream fork -stream4: locked flush (was a raw tud_cdc_write_flush)
   CRUMB0(51);
   if (SerialInterface.available() > 0) {
     liveTimeoutStart = millis();

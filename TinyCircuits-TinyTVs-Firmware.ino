@@ -58,12 +58,13 @@ bool streamError = false;
 
 #ifdef ARDUINO_ARCH_RP2040
 #include <Adafruit_TinyUSB.h>
+#include "UsbLock.h"                 // Stream fork -stream4: USB calls locked against the USB interrupt
 Adafruit_USBD_MSC usb_msc;
-Adafruit_USBD_CDC cdc;
+LockedCDC cdc;
 #include "USB_MSC.h"                // Adafruit TinyUSB callbacks, and kinda hacky tinyUSB start_stop_cb implementation, thanks hathach!
 #define has_USB_MSC 1
 #endif
-// ---- Stream fork: hang watchdog (fwVersion -stream3) ----
+// ---- Stream fork: hang watchdog (added in -stream3) ----
 // If the TV stops running for WATCHDOG_MS, the RP2040's hardware watchdog reboots it, so a
 // frozen TV recovers by itself (the companion app reconnects) instead of needing the power
 // button. Core 0 feeds the watchdog at the top of loop(). While streaming it only feeds it if
