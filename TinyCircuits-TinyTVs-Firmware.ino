@@ -414,6 +414,12 @@ void loop() {
   if (inputFlags.channelUp) {
     dbgPrint("inputFlags.channelUp");
     inputFlags.channelUp = false;
+    if (live && !TVscreenOffMode) {
+      // Stream fork: while streaming, the companion app owns the channels. Tell it about the
+      // click (knob or IR remote) instead of changing the SD channel underneath the stream.
+      SerialInterface.println("{\"EVENT\":\"chUp\"}");
+      SerialInterface.flush();
+    }
     splashPlaybackMode = false;
     if (!TVscreenOffMode && !live) {
       settingsNeedSaved = millis();
@@ -434,6 +440,12 @@ void loop() {
   if (inputFlags.channelDown) {
     dbgPrint("inputFlags.channelDown");
     inputFlags.channelDown = false;
+    if (live && !TVscreenOffMode) {
+      // Stream fork: while streaming, the companion app owns the channels. Tell it about the
+      // click (knob or IR remote) instead of changing the SD channel underneath the stream.
+      SerialInterface.println("{\"EVENT\":\"chDown\"}");
+      SerialInterface.flush();
+    }
     splashPlaybackMode = false;
     if (!TVscreenOffMode && !live) {
       settingsNeedSaved = millis();
